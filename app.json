@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "android": {
+      "package": "com.trieunguyen0708.xeptran",
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#00153B"
+      }
+    },
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#00153B"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "ios": {
+      "bundleIdentifier": "com.trieunguyen0708.xeptran",
+      "supportsTablet": true
+    },
+    "name": "Xếp Trận Cầu Lông",
+    "scheme": "xeptran",
+    "orientation": "portrait",
+    "owner": "trieunguyen0708",
+    "runtimeVersion": {
+      "policy": "sdkVersion"
+    },
+    "slug": "xep-tran-cau-long-expo",
+    "userInterfaceStyle": "dark",
+    "version": "1.0.0",
+    "extra": {
+      "eas": {
+        "projectId": "400cc096-bc14-44ab-8b8a-df1745397192"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/400cc096-bc14-44ab-8b8a-df1745397192"
+    },
+    "plugins": [
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần quyền truy cập thư viện ảnh để bạn đính kèm ảnh tình trạng món đồ rao bán.",
+          "cameraPermission": "Ứng dụng cần quyền dùng camera để chụp ảnh món đồ rao bán."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ứng dụng dùng vị trí để tìm sân và shop cầu lông gần bạn"
+        }
+      ]
+    ]
+  }
+}
