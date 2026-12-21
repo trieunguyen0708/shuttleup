@@ -4,22 +4,29 @@ import { decode, encode } from 'base64-arraybuffer';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import type { Gender, Player, RecruitPost, Skill } from './logic';
-import { isRemoteImageUri, listingImagePath, MAX_PARTY_SIZE, normalizeListingImages, normalizeSkill, normalizeSkills, recruitQrImagePath, remoteListingImages, serializeSkills } from './logic';
+import { filterRosterRowsForOwner, isRemoteImageUri, listingImagePath, MAX_PARTY_SIZE, normalizeListingImages, normalizeSkill, normalizeSkills, normalizeUserId, recruitQrImagePath, remoteListingImages, rosterSyncDecision, serializeSkills } from './logic';
 import type { AppData, SaleListing } from './store';
+import { SYNC_META_KEY } from './storageKeys';
 import { supabase } from './supabase';
 
 // ---------------------------------------------------------------------------
-// Đồng bộ đám mây (Supabase) cho ba loại dữ liệu DÙNG CHUNG của nhóm:
-//   - Bài rao bán / pass đồ  -> bảng `listings`
-//   - Danh sách người chơi   -> bảng `roster_players`
-//   - Bài tuyển vãng lai     -> bảng `recruit_posts`
+// Đồng bộ đám mây (Supabase):
+//   - Bài rao bán / pass đồ  -> bảng `listings`      (công khai, khách đọc được)
+//   - Bài tuyển vãng lai     -> bảng `recruit_posts` (công khai, khách đọc được)
+//   - Danh sách người chơi   -> bảng `roster_players` (RIÊNG từng tài khoản)
 // (Sơ đồ bảng + RLS: xem ACCOUNTS_PLAN.md ở thư mục gốc project.)
 //
 // Nguyên tắc an toàn:
-//   - ĐỌC dữ liệu chung chạy cả khi CHƯA đăng nhập (anon key, chỉ đọc —
-//     yêu cầu của anh 2026-12-03: khách mở app phải xem được bài rao, tin
-//     tuyển, danh sách thành viên; phía server RLS quyết định anon đọc
-//     được gì, app không tự chặn).
+//   - Bài rao + tin tuyển: ĐỌC chạy cả khi CHƯA đăng nhập (anon key, chỉ
+//     đọc — yêu cầu của anh 2026-12-03: khách mở app xem được bài rao/tin
+//     tuyển).
+//   - Roster là dữ liệu riêng của chủ tài khoản (chốt 2026-12-21, sau khi
+//     đổi seed thành tên trung tính): khách và tài khoản khác KHÔNG được
+//     kéo/hiển thị roster của chủ. Chỉ kéo/đẩy khi bucket đang hiển thị
+//     và phiên đăng nhập là cùng một tài khoản, luôn lọc/gắn owner_id.
+//     Server chưa chạy SQL thêm cột owner_id thì KHÔNG đẩy roster lên
+//     bảng cũ (tránh làm lộ thêm) và không hợp nhất dòng nào từ server;
+//     roster local giữ nguyên, bài rao/tin tuyển vẫn đồng bộ bình thường.
 //   - ĐẨY dữ liệu lên (đăng bài/sửa/xoá) vẫn bắt buộc có phiên đăng nhập.
 //   - Mọi lỗi mạng/server đều bị nuốt — dữ liệu trên máy luôn là chuẩn, app
 //     không bao giờ kẹt vì đồng bộ.
@@ -28,7 +35,7 @@ import { supabase } from './supabase';
 //     liệu về (dấu tombstone giữ trong máy cho tới khi server xác nhận).
 // ---------------------------------------------------------------------------
 
-const META_KEY = 'xep-tran-cau-long-expo:sync-meta:v1';
+const META_KEY = SYNC_META_KEY;
 
 interface RowMeta {
   /** JSON của dòng dữ liệu (không gồm updated_at) ở lần đồng bộ gần nhất. */
@@ -44,16 +51,30 @@ interface TableMeta {
 
 interface SyncMeta {
   listings: TableMeta;
-  players: TableMeta;
+  /**
+   * Meta roster tách THEO CHỦ tài khoản: meta dùng chung mọi người như
+   * trước sẽ khiến tài khoản mới "xoá hộ" roster của chủ cũ trên server
+   * (dòng đã đồng bộ mà bucket này không có). Meta players kiểu cũ
+   * (không rõ của ai) bị bỏ qua khi nạp — lần đồng bộ đầu theo chủ sẽ
+   * upsert lại toàn bộ roster local, không xoá gì trên server.
+   */
+  playersByOwner: Record<string, TableMeta>;
   recruitPosts: TableMeta;
 }
 
 const emptyTableMeta = (): TableMeta => ({ synced: {}, tombstones: {} });
 const emptyMeta = (): SyncMeta => ({
   listings: emptyTableMeta(),
-  players: emptyTableMeta(),
+  playersByOwner: {},
   recruitPosts: emptyTableMeta(),
 });
+
+function playersMetaFor(meta: SyncMeta, ownerId: string): TableMeta {
+  if (!meta.playersByOwner[ownerId]) meta.playersByOwner[ownerId] = emptyTableMeta();
+  return meta.playersByOwner[ownerId];
+}
+
+const cloneTableMeta = (m: TableMeta): TableMeta => JSON.parse(JSON.stringify(m)) as TableMeta;
 
 async function loadMeta(): Promise<SyncMeta> {
   try {
@@ -62,7 +83,10 @@ async function loadMeta(): Promise<SyncMeta> {
       const parsed = JSON.parse(raw) as Partial<SyncMeta>;
       return {
         listings: { ...emptyTableMeta(), ...(parsed.listings ?? {}) },
-        players: { ...emptyTableMeta(), ...(parsed.players ?? {}) },
+        playersByOwner:
+          parsed.playersByOwner && typeof parsed.playersByOwner === 'object'
+            ? parsed.playersByOwner
+            : {},
         recruitPosts: { ...emptyTableMeta(), ...(parsed.recruitPosts ?? {}) },
       };
     }
@@ -96,6 +120,9 @@ interface ListingRow {
   /** Link ảnh tình trạng (chỉ link https). Optional vì server có thể chưa
    *  chạy SQL thêm cột — xem LISTINGS_CFG_NOIMG bên dưới. */
   images?: string[];
+  /** Id tài khoản người đăng. Optional vì server có thể chưa chạy SQL
+   *  thêm cột owner_id — xem LISTINGS_CFG_NOOWNER bên dưới. */
+  owner_id?: string | null;
 }
 
 interface PlayerRow {
@@ -112,6 +139,9 @@ interface PlayerRow {
   money_excluded: boolean;
   paid: boolean;
   updated_at: string;
+  /** Id tài khoản chủ roster. Optional vì server có thể chưa chạy SQL
+   *  thêm cột — khi đó app KHÔNG đẩy/kéo roster (xem đầu file). */
+  owner_id?: string | null;
 }
 
 function listingToRow(l: SaleListing, updatedAt: string): ListingRow {
@@ -131,18 +161,25 @@ function listingToRow(l: SaleListing, updatedAt: string): ListingRow {
     // Chỉ đẩy link https: ảnh còn là file trên máy này không có ý nghĩa
     // với máy khác, nó sẽ được tải lên kho trước khi đẩy (xem pushAll).
     images: remoteListingImages(normalizeListingImages(l.images)),
+    owner_id: l.ownerId ?? null,
   };
 }
 
-/** Như listingToRow nhưng bỏ hẳn cột images — dùng khi server chưa có cột. */
-function listingToRowNoImages(l: SaleListing, updatedAt: string): ListingRow {
+/** Bỏ các cột server chưa có (images/owner_id) khỏi dòng đẩy lên. */
+function listingToRowVariant(
+  l: SaleListing,
+  updatedAt: string,
+  opts: { images: boolean; owner: boolean },
+): ListingRow {
   const row = listingToRow(l, updatedAt);
-  delete row.images;
+  if (!opts.images) delete row.images;
+  if (!opts.owner) delete row.owner_id;
   return row;
 }
 
 function listingFromRow(r: ListingRow): SaleListing {
   return {
+    ownerId: r.owner_id ?? null,
     id: r.id,
     title: r.title ?? '',
     price: r.price ?? null,
@@ -285,6 +322,8 @@ interface RecruitRow {
    *  có thể chưa chạy SQL thêm cột — xem RECRUIT_CFG_NOZALO bên dưới. */
   zalo_link?: string;
   qr_image?: string;
+  /** Id tài khoản người đăng; optional như owner_id của listings. */
+  owner_id?: string | null;
 }
 
 function recruitToRow(p: RecruitPost, updatedAt: string): RecruitRow {
@@ -306,19 +345,28 @@ function recruitToRow(p: RecruitPost, updatedAt: string): RecruitRow {
     updated_at: updatedAt,
     zalo_link: p.zaloLink ?? '',
     qr_image: p.qrImage && isRemoteImageUri(p.qrImage) ? p.qrImage : '',
+    owner_id: p.ownerId ?? null,
   };
 }
 
-/** Như recruitToRow nhưng bỏ hai cột Zalo (server chưa chạy SQL thêm cột). */
-function recruitToRowNoZalo(p: RecruitPost, updatedAt: string): RecruitRow {
+/** Bỏ các cột server chưa có (zalo_link/qr_image/owner_id) khỏi dòng đẩy lên. */
+function recruitToRowVariant(
+  p: RecruitPost,
+  updatedAt: string,
+  opts: { zalo: boolean; owner: boolean },
+): RecruitRow {
   const row = recruitToRow(p, updatedAt);
-  delete row.zalo_link;
-  delete row.qr_image;
+  if (!opts.zalo) {
+    delete row.zalo_link;
+    delete row.qr_image;
+  }
+  if (!opts.owner) delete row.owner_id;
   return row;
 }
 
 function recruitFromRow(r: RecruitRow): RecruitPost {
   return {
+    ownerId: r.owner_id ?? null,
     id: r.id,
     hostName: r.host_name ?? '',
     zaloLink: r.zalo_link ?? '',
@@ -338,7 +386,7 @@ function recruitFromRow(r: RecruitRow): RecruitPost {
   };
 }
 
-function playerToRow(p: Player, updatedAt: string): PlayerRow {
+function playerToRow(p: Player, updatedAt: string, ownerId: string): PlayerRow {
   return {
     id: p.id,
     name: p.name,
@@ -353,6 +401,7 @@ function playerToRow(p: Player, updatedAt: string): PlayerRow {
     money_excluded: p.moneyExcluded,
     paid: p.paid,
     updated_at: updatedAt,
+    owner_id: ownerId,
   };
 }
 
@@ -373,11 +422,20 @@ function playerFromRow(r: PlayerRow): Player {
   };
 }
 
-/** JSON ổn định của một dòng (bỏ updated_at) để so sánh "có thay đổi không". */
+/** JSON ổn định của một dòng (bỏ updated_at, sắp xếp khoá) để so sánh
+ *  "có thay đổi không" — thứ tự cột server trả về khác thứ tự object
+ *  client dựng (cột ALTER TABLE thêm sau nằm cuối bảng) nên phải chuẩn
+ *  hoá, nếu không dòng nào cũng bị coi là "đã sửa". */
 function rowJson(row: { updated_at: string }): string {
   const rest: Record<string, unknown> = { ...(row as Record<string, unknown>) };
   delete rest.updated_at;
-  return JSON.stringify(rest);
+  const sorted: Record<string, unknown> = {};
+  Object.keys(rest)
+    .sort()
+    .forEach((k) => {
+      sorted[k] = rest[k];
+    });
+  return JSON.stringify(sorted);
 }
 
 // ------------------------------------------------------------ push / pull
@@ -387,70 +445,67 @@ interface TableCfg<TItem, TRow extends { id: string; updated_at: string }> {
   toRow: (item: TItem, updatedAt: string) => TRow;
   fromRow: (row: TRow) => TItem;
   itemId: (item: TItem) => string;
+  /** Lọc phía server khi kéo về (roster: chỉ dòng của đúng chủ). */
+  selectEq?: { column: string; value: string };
+  /** Lọc thêm phía client sau khi kéo (phòng RLS/cấu hình server sai). */
+  filterRows?: (rows: TRow[]) => TRow[];
 }
-
-const LISTINGS_CFG: TableCfg<SaleListing, ListingRow> = {
-  table: 'listings',
-  toRow: listingToRow,
-  fromRow: listingFromRow,
-  itemId: (l) => l.id,
-};
-
-const LISTINGS_CFG_NOIMG: TableCfg<SaleListing, ListingRow> = {
-  table: 'listings',
-  toRow: listingToRowNoImages,
-  fromRow: listingFromRow,
-  itemId: (l) => l.id,
-};
 
 /**
- * True khi server chưa có cột listings.images (chưa chạy SQL nâng cấp):
- * đồng bộ bài rao chạy như cũ, không kèm ảnh, cho tới khi có cột.
+ * True khi server chưa có cột tương ứng (chưa chạy SQL nâng cấp): đồng
+ * bộ hạ xuống chế độ bỏ cột đó, chạy như cũ cho tới khi có cột.
+ *   - listings.images: SQL ảnh bài rao
+ *   - listings.owner_id / recruit_posts.owner_id: SQL App Store
+ *     2026-12-21 (báo cáo/chặn + xoá tài khoản xoá luôn tin của mình)
  */
 let listingsImagesColumnMissing = false;
-const activeListingsCfg = (): TableCfg<SaleListing, ListingRow> =>
-  listingsImagesColumnMissing ? LISTINGS_CFG_NOIMG : LISTINGS_CFG;
+let listingsOwnerColumnMissing = false;
+let recruitOwnerColumnMissing = false;
 
-function isMissingImagesColumnError(error: unknown): boolean {
+const activeListingsCfg = (): TableCfg<SaleListing, ListingRow> => ({
+  table: 'listings',
+  toRow: (l, at) =>
+    listingToRowVariant(l, at, {
+      images: !listingsImagesColumnMissing,
+      owner: !listingsOwnerColumnMissing,
+    }),
+  fromRow: listingFromRow,
+  itemId: (l) => l.id,
+});
+
+/** Lỗi "server chưa có cột X" từ PostgREST (PGRST204 / schema cache). */
+function isMissingColumnError(error: unknown, columnPattern: RegExp): boolean {
   const e = error as { code?: string; message?: string } | null;
   const msg = e?.message ?? '';
-  return /images/.test(msg) && (e?.code === 'PGRST204' || /column|schema cache/i.test(msg));
+  return columnPattern.test(msg) && (e?.code === 'PGRST204' || /column|schema cache/i.test(msg));
 }
 
-const PLAYERS_CFG: TableCfg<Player, PlayerRow> = {
+/** Cấu hình đồng bộ roster cho MỘT chủ cụ thể: đẩy gắn owner_id = chủ,
+ *  kéo chỉ lấy dòng của chủ (lọc cả server lẫn client). */
+const playersCfgFor = (ownerId: string): TableCfg<Player, PlayerRow> => ({
   table: 'roster_players',
-  toRow: playerToRow,
+  toRow: (p, at) => playerToRow(p, at, ownerId),
   fromRow: playerFromRow,
   itemId: (p) => p.id,
-};
-
-const RECRUIT_CFG: TableCfg<RecruitPost, RecruitRow> = {
-  table: 'recruit_posts',
-  toRow: recruitToRow,
-  fromRow: recruitFromRow,
-  itemId: (p) => p.id,
-};
-
-const RECRUIT_CFG_NOZALO: TableCfg<RecruitPost, RecruitRow> = {
-  table: 'recruit_posts',
-  toRow: recruitToRowNoZalo,
-  fromRow: recruitFromRow,
-  itemId: (p) => p.id,
-};
+  selectEq: { column: 'owner_id', value: ownerId },
+  filterRows: (rows) => filterRosterRowsForOwner(rows, ownerId),
+});
 
 /**
  * True khi server chưa có hai cột zalo_link/qr_image: đồng bộ tin tuyển
  * chạy như cũ (không kèm link/QR) cho tới khi chạy SQL nâng cấp.
  */
 let recruitZaloColumnsMissing = false;
-const activeRecruitCfg = (): TableCfg<RecruitPost, RecruitRow> =>
-  recruitZaloColumnsMissing ? RECRUIT_CFG_NOZALO : RECRUIT_CFG;
-
-function isMissingZaloColumnError(error: unknown): boolean {
-  const e = error as { code?: string; message?: string } | null;
-  const msg = e?.message ?? '';
-  return /zalo_link|qr_image/.test(msg) && (e?.code === 'PGRST204' || /column|schema cache/i.test(msg));
-}
+const activeRecruitCfg = (): TableCfg<RecruitPost, RecruitRow> => ({
+  table: 'recruit_posts',
+  toRow: (p, at) =>
+    recruitToRowVariant(p, at, {
+      zalo: !recruitZaloColumnsMissing,
+      owner: !recruitOwnerColumnMissing,
+    }),
+  fromRow: recruitFromRow,
+  itemId: (p) => p.id,
+});
 
 async function pushTable<TItem, TRow extends { id: string; updated_at: string }>(
   cfg: TableCfg<TItem, TRow>,
@@ -492,9 +547,12 @@ async function pullMergeTable<TItem, TRow extends { id: string; updated_at: stri
   meta: TableMeta,
 ): Promise<TItem[]> {
   if (!supabase) return localItems;
-  const { data, error } = await supabase.from(cfg.table).select('*');
+  let query = supabase.from(cfg.table).select('*');
+  if (cfg.selectEq) query = query.eq(cfg.selectEq.column, cfg.selectEq.value);
+  const { data, error } = await query;
   if (error) throw error;
-  const remoteRows = (data ?? []) as TRow[];
+  const fetchedRows = (data ?? []) as TRow[];
+  const remoteRows = cfg.filterRows ? cfg.filterRows(fetchedRows) : fetchedRows;
   const remoteById = new Map(remoteRows.map((r) => [r.id, r]));
   const merged: TItem[] = [];
   const localIds = new Set<string>();
@@ -545,7 +603,10 @@ async function pullMergeTable<TItem, TRow extends { id: string; updated_at: stri
 
 interface StoreBridge {
   getData: () => AppData | null;
-  /** Ghi dữ liệu dùng chung (đã hợp nhất từ server) vào store local. */
+  /** Danh tính bucket đang hiển thị: user id; null = khách. */
+  getUserId: () => string | null;
+  /** Ghi dữ liệu đã hợp nhất từ server vào store local (roster chỉ của
+   *  đúng chủ; khách/tài khoản khác nhận lại roster local nguyên vẹn). */
   applyShared: (listings: SaleListing[], players: Player[], recruitPosts: RecruitPost[]) => void;
 }
 
@@ -554,20 +615,35 @@ let started = false;
 let pulling = false;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingData: AppData | null = null;
+/** Chủ của bucket lúc pendingData được chụp — chống đẩy dữ liệu của
+ *  người này dưới phiên đăng nhập của người khác khi đổi tài khoản nhanh. */
+let pendingOwnerId: string | null = null;
 
-async function hasSession(): Promise<boolean> {
-  if (!supabase) return false;
+/**
+ * True khi server chưa có cột roster_players.owner_id (chưa chạy SQL
+ * riêng tư roster): roster chỉ lưu local, tuyệt đối không đẩy lên bảng
+ * cũ và không kéo dòng nào về. Khởi động lại app sau khi chạy SQL là
+ * đồng bộ roster hoạt động trở lại.
+ */
+let rosterOwnerColumnMissing = false;
+
+async function sessionUserId(): Promise<string | null> {
+  if (!supabase) return null;
   try {
     const { data } = await supabase.auth.getSession();
-    return !!data.session;
+    return normalizeUserId(data.session?.user?.id);
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function pushAll(data: AppData): Promise<void> {
+async function pushAll(data: AppData, ownerId: string | null): Promise<void> {
   if (!supabase) return;
   try {
+    // Ảnh chụp phải thuộc đúng phiên đang đăng nhập; lệch chủ (vừa đổi
+    // tài khoản) thì bỏ vòng này — bucket mới sẽ tự đẩy dữ liệu của nó.
+    const sessionUid = await sessionUserId();
+    if (!sessionUid || rosterSyncDecision(ownerId, sessionUid) !== 'sync') return;
     const meta = await loadMeta();
     // Ảnh bài rao còn ở máy -> tải lên kho trước, ghi link ngược vào store
     // để từ nay bài rao chỉ giữ link server.
@@ -575,33 +651,67 @@ async function pushAll(data: AppData): Promise<void> {
     if (listings !== data.listings && bridge) {
       bridge.applyShared(listings, data.players, data.recruitPosts ?? []);
     }
-    try {
-      await pushTable(activeListingsCfg(), listings, meta.listings);
-    } catch (e) {
-      if (!listingsImagesColumnMissing && isMissingImagesColumnError(e)) {
-        // Server chưa có cột images: hạ xuống chế độ không-ảnh và đẩy lại,
-        // để đồng bộ bài rao không kẹt trong lúc chờ chạy SQL nâng cấp.
-        listingsImagesColumnMissing = true;
-        await pushTable(LISTINGS_CFG_NOIMG, listings, meta.listings);
-      } else {
-        throw e;
+    // Đẩy bài rao; server thiếu cột nào (images/owner_id) thì tắt cột đó
+    // và đẩy lại — đồng bộ không kẹt trong lúc chờ chạy SQL nâng cấp.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await pushTable(activeListingsCfg(), listings, meta.listings);
+        break;
+      } catch (e) {
+        if (attempt < 2 && !listingsImagesColumnMissing && isMissingColumnError(e, /images/)) {
+          listingsImagesColumnMissing = true;
+        } else if (
+          attempt < 2 &&
+          !listingsOwnerColumnMissing &&
+          isMissingColumnError(e, /owner_id/)
+        ) {
+          listingsOwnerColumnMissing = true;
+        } else {
+          throw e;
+        }
       }
     }
-    await pushTable(PLAYERS_CFG, data.players, meta.players);
+    // Roster riêng của chủ: chỉ đẩy khi server đã có cột owner_id.
+    // Thiếu cột -> bỏ qua roster (không hạ cấp đẩy lên bảng cũ làm lộ
+    // tên thật), bài rao/tin tuyển vẫn đẩy bình thường. Lỗi roster cũng
+    // không chặn các bảng còn lại; meta roster khôi phục như trước lỗi
+    // để lần sau thử lại từ trạng thái đúng.
+    if (!rosterOwnerColumnMissing) {
+      const ownerMeta = playersMetaFor(meta, sessionUid);
+      const metaBackup = cloneTableMeta(ownerMeta);
+      try {
+        await pushTable(playersCfgFor(sessionUid), data.players, ownerMeta);
+      } catch (e) {
+        meta.playersByOwner[sessionUid] = metaBackup;
+        if (isMissingColumnError(e, /owner_id/)) rosterOwnerColumnMissing = true;
+      }
+    }
     // Ảnh mã QR nhóm Zalo còn ở máy -> tải lên kho trước, như ảnh bài rao.
     const recruitPosts = await uploadPendingRecruitQr(data.recruitPosts ?? []);
     if (recruitPosts !== (data.recruitPosts ?? []) && bridge) {
       bridge.applyShared(listings, data.players, recruitPosts);
     }
-    try {
-      await pushTable(activeRecruitCfg(), recruitPosts, meta.recruitPosts);
-    } catch (e) {
-      if (!recruitZaloColumnsMissing && isMissingZaloColumnError(e)) {
-        // Server chưa có cột Zalo: hạ xuống chế độ không-Zalo và đẩy lại.
-        recruitZaloColumnsMissing = true;
-        await pushTable(RECRUIT_CFG_NOZALO, recruitPosts, meta.recruitPosts);
-      } else {
-        throw e;
+    // Đẩy tin tuyển; thiếu cột Zalo/owner_id thì tắt cột đó và đẩy lại.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await pushTable(activeRecruitCfg(), recruitPosts, meta.recruitPosts);
+        break;
+      } catch (e) {
+        if (
+          attempt < 2 &&
+          !recruitZaloColumnsMissing &&
+          isMissingColumnError(e, /zalo_link|qr_image/)
+        ) {
+          recruitZaloColumnsMissing = true;
+        } else if (
+          attempt < 2 &&
+          !recruitOwnerColumnMissing &&
+          isMissingColumnError(e, /owner_id/)
+        ) {
+          recruitOwnerColumnMissing = true;
+        } else {
+          throw e;
+        }
       }
     }
     await saveMeta(meta);
@@ -616,20 +726,45 @@ async function pullAndMerge(): Promise<void> {
   try {
     const current = bridge.getData();
     if (!current) return;
+    const bucketUid = bridge.getUserId();
+    const sessionUid = await sessionUserId();
     const meta = await loadMeta();
     const listings = await pullMergeTable(activeListingsCfg(), current.listings, meta.listings);
-    const players = await pullMergeTable(PLAYERS_CFG, current.players, meta.players);
+    // Roster: chỉ kéo khi bucket + phiên cùng một tài khoản. Khách và
+    // tài khoản khác giữ nguyên roster local của bucket mình (mẫu trung
+    // tính hoặc danh sách riêng), không nhận tên thật của chủ khác.
+    let players = current.players;
+    if (rosterSyncDecision(bucketUid, sessionUid) === 'sync' && sessionUid) {
+      if (!rosterOwnerColumnMissing) {
+        const ownerMeta = playersMetaFor(meta, sessionUid);
+        const metaBackup = cloneTableMeta(ownerMeta);
+        try {
+          players = await pullMergeTable(playersCfgFor(sessionUid), current.players, ownerMeta);
+        } catch (e) {
+          // Server chưa có cột owner_id (hoặc lỗi mạng riêng roster):
+          // giữ roster local, không hợp nhất gì từ bảng cũ.
+          meta.playersByOwner[sessionUid] = metaBackup;
+          if (isMissingColumnError(e, /owner_id/)) rosterOwnerColumnMissing = true;
+          players = current.players;
+        }
+      }
+    }
     const recruitPosts = await pullMergeTable(
       activeRecruitCfg(),
       current.recruitPosts ?? [],
       meta.recruitPosts,
     );
+    // Đang kéo mà người dùng đổi tài khoản -> bỏ kết quả vòng này, vòng
+    // refreshShared của bucket mới sẽ kéo lại đúng dữ liệu của nó.
+    if (bridge.getUserId() !== bucketUid) return;
     await saveMeta(meta);
     bridge.applyShared(listings, players, recruitPosts);
     // Đẩy ngược những mục local mới hơn/chưa từng lên server — CHỈ khi
-    // đang đăng nhập; khách thì phần kéo về ở trên là đủ (chỉ đọc).
+    // bucket + phiên cùng một tài khoản; khách chỉ đọc bài rao/tin tuyển.
     const after = bridge.getData();
-    if (after && (await hasSession())) await pushAll(after);
+    if (after && rosterSyncDecision(bucketUid, sessionUid) === 'sync') {
+      await pushAll(after, bucketUid);
+    }
   } catch {
     // nuốt lỗi như trên
   } finally {
@@ -640,8 +775,9 @@ async function pullAndMerge(): Promise<void> {
 /**
  * Gắn đồng bộ vào store. Gọi một lần khi store sẵn sàng. Chưa cấu hình
  * Supabase thì hàm này không làm gì cả — app chạy offline y như hiện tại.
- * Kéo dữ liệu chung về ngay cả khi chưa đăng nhập (khách xem chỉ đọc);
- * mọi thay đổi phiên (đăng nhập/đăng xuất) đều kéo lại một vòng.
+ * Bài rao/tin tuyển kéo về ngay cả khi chưa đăng nhập (khách xem chỉ
+ * đọc); roster chỉ kéo cho đúng chủ đã đăng nhập. Mọi thay đổi phiên
+ * (đăng nhập/đăng xuất) đều kéo lại một vòng.
  */
 export function initSync(b: StoreBridge): void {
   bridge = b;
@@ -670,14 +806,15 @@ export function refreshShared(): void {
 export function notifyLocalChange(data: AppData): void {
   if (!supabase) return;
   pendingData = data;
+  pendingOwnerId = bridge?.getUserId() ?? null;
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(() => {
     pushTimer = null;
     const snapshot = pendingData;
+    const ownerId = pendingOwnerId;
     pendingData = null;
+    pendingOwnerId = null;
     if (!snapshot) return;
-    void (async () => {
-      if (await hasSession()) await pushAll(snapshot);
-    })();
+    void pushAll(snapshot, ownerId);
   }, 900);
 }

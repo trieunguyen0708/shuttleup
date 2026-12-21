@@ -1,5 +1,13 @@
 # Kế hoạch Tài khoản nhóm & Đồng bộ đám mây (Supabase)
 
+> **CẬP NHẬT 2026-12-21 — roster là dữ liệu RIÊNG theo chủ tài khoản.**
+> Phần mô tả `roster_players` là dữ liệu chung đọc/ghi mọi thành viên ở dưới
+> đã bị thay thế: khách và tài khoản khác không được đọc roster của chủ.
+> SQL chuẩn: `sql_roster_private_owner.sql` (thư mục files của goal cầu lông,
+> chạy SAU `sql_app_store_ugc_delete_account.sql`). Không chạy lại policy
+> "thành viên đọc ghi roster" hay `sql_public_read_guests.sql` phần roster.
+> Bài rao + tin tuyển vẫn công khai như cũ; bài pass đồ chỉ admin xoá.
+
 Trạng thái: **phần app đã xây xong nền tảng** (đăng nhập 4 cách + đồng bộ),
 chưa nối backend thật. Khi chưa điền cấu hình, app chạy offline y như hiện tại.
 

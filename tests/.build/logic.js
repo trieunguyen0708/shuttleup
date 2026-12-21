@@ -72,6 +72,13 @@ exports.normalizeUserId = normalizeUserId;
 exports.bucketKeyFor = bucketKeyFor;
 exports.legacyMigratedKeyFor = legacyMigratedKeyFor;
 exports.decideLegacyMigration = decideLegacyMigration;
+exports.rosterSyncDecision = rosterSyncDecision;
+exports.filterRosterRowsForOwner = filterRosterRowsForOwner;
+exports.cleanGuestRoster = cleanGuestRoster;
+exports.authorKey = authorKey;
+exports.isBlockedAuthor = isBlockedAuthor;
+exports.addBlockedAuthor = addBlockedAuthor;
+exports.removeBlockedAuthor = removeBlockedAuthor;
 exports.dialogText = dialogText;
 exports.SKILLS = ['Y', 'TBY-', 'TBY', 'TB-', 'TB'];
 exports.SKILL_VALUE = {
@@ -440,9 +447,9 @@ function removeGuest(players, guestId) {
 }
 /**
  * Apply a name → gender classification to HOST rows only. Guest rows are
- * excluded from name matching by design (a guest named "Bạn của Thanh Nam"
+ * excluded from name matching by design (a guest named "Bạn của Người chơi 3"
  * must never be matched and overwritten). Matching ignores diacritics and
- * also tries the last word of the name (e.g. "Tâm" → "Quang Tâm").
+ * also tries the last word of the name (e.g. "3" → "Người chơi 3").
  */
 function applyGendersByName(players, entries) {
     const strip = foldText;
@@ -1239,6 +1246,78 @@ function decideLegacyMigration(input) {
     if (!normalizeUserId(input.userId))
         return 'wait';
     return input.userBucketExists ? 'discard' : 'assign';
+}
+/**
+ * Chỉ đồng bộ roster khi bucket đang hiển thị và phiên đăng nhập là
+ * CÙNG một tài khoản. Khách (bucket hoặc phiên trống) -> không kéo,
+ * không đẩy. Bucket của người này mà phiên của người kia (đang đổi tài
+ * khoản dở) -> bỏ qua vòng này, vòng sau khi bucket nạp xong sẽ chạy.
+ */
+function rosterSyncDecision(bucketUserId, sessionUserId) {
+    const bucket = normalizeUserId(bucketUserId);
+    const session = normalizeUserId(sessionUserId);
+    if (!bucket || !session)
+        return 'skip-guest';
+    return bucket === session ? 'sync' : 'skip-mismatch';
+}
+/**
+ * Lọc dòng roster server trả về: chỉ giữ dòng của đúng chủ. Dòng thiếu
+ * owner_id (bảng cũ chưa chạy SQL) hoặc của người khác đều bị loại —
+ * thà không hợp nhất còn hơn hiện tên thật của nhóm khác.
+ */
+function filterRosterRowsForOwner(rows, ownerId) {
+    const owner = normalizeUserId(ownerId);
+    if (!owner)
+        return [];
+    return rows.filter((r) => normalizeUserId(r.owner_id) === owner);
+}
+/**
+ * Dọn bucket khách khi đăng xuất: bỏ những người chơi có id trùng với
+ * roster của tài khoản vừa đăng xuất (bản sao bị kéo về bucket khách ở
+ * các bản cũ), kèm khách đi kèm của họ. Người khách tự tạo (id khác)
+ * giữ nguyên. Không còn host nào -> dùng danh sách mẫu trung tính.
+ */
+function cleanGuestRoster(guestPlayers, signedInPlayerIds, neutralSeed) {
+    const signedIn = new Set(signedInPlayerIds);
+    if (signedIn.size === 0)
+        return [...guestPlayers];
+    const kept = guestPlayers.filter((p) => !signedIn.has(p.id) && !(p.guestOfId && signedIn.has(p.guestOfId)));
+    const hostIds = new Set(kept.filter((p) => !p.guestOfId).map((p) => p.id));
+    const cleaned = kept.filter((p) => !p.guestOfId || hostIds.has(p.guestOfId));
+    return hostIds.size > 0 ? cleaned : [...neutralSeed];
+}
+/**
+ * Khoá nhận diện người đăng để chặn: ưu tiên ownerId (chính xác theo tài
+ * khoản); tin cũ chưa có ownerId thì tạm theo tên người đăng chuẩn hoá
+ * (bỏ khoảng trắng thừa, không phân biệt hoa thường). Không có cả hai
+ * thì trả '' — không chặn được, chỉ báo cáo được.
+ */
+function authorKey(ownerId, authorName) {
+    const uid = normalizeUserId(ownerId);
+    if (uid)
+        return `uid:${uid}`;
+    const name = (authorName ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    return name ? `name:${name}` : '';
+}
+/** Người đăng này có đang bị chặn trên máy này không. */
+function isBlockedAuthor(blocked, ownerId, authorName) {
+    const key = authorKey(ownerId, authorName);
+    if (!key)
+        return false;
+    return (blocked ?? []).some((b) => b.key === key);
+}
+/** Thêm một người vào danh sách chặn (không trùng khoá). */
+function addBlockedAuthor(blocked, ownerId, authorName) {
+    const key = authorKey(ownerId, authorName);
+    const list = [...(blocked ?? [])];
+    if (!key || list.some((b) => b.key === key))
+        return list;
+    list.push({ key, label: (authorName ?? '').trim() || 'Người đăng' });
+    return list;
+}
+/** Bỏ chặn theo khoá. */
+function removeBlockedAuthor(blocked, key) {
+    return (blocked ?? []).filter((b) => b.key !== key);
 }
 // ------------------------------------------------------------- hộp thoại
 /**

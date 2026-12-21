@@ -1,9 +1,12 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session, User } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
 import { isSupabaseConfigured } from './config';
+import { bucketKeyFor, listingImagePathFromUrl } from './logic';
+import { STORAGE_KEY, SYNC_META_KEY } from './storageKeys';
 import { supabase } from './supabase';
 
 // Cần gọi một lần để phiên duyệt web OAuth đóng/mở đúng trên Android.
@@ -57,7 +60,9 @@ interface AuthState {
   /**
    * Xoá vĩnh viễn tài khoản đang đăng nhập — App Store (5.1.1(v)) và Google
    * Play bắt buộc với mọi app cho tạo tài khoản. Gọi RPC `delete_current_user`
-   * phía Supabase (tạo bằng SQL trong ACCOUNTS_PLAN.md) rồi đăng xuất.
+   * phía Supabase (SQL App Store 2026-12-21: xoá tin rao/tin tuyển/báo cáo
+   * của chính người dùng rồi xoá auth user), xoá bucket dữ liệu local của
+   * tài khoản này + meta đồng bộ, rồi đăng xuất về chế độ khách.
    */
   deleteAccount: () => Promise<AuthResult>;
 }
@@ -210,8 +215,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const deleteAccount = async (): Promise<AuthResult> => {
     if (!supabase) return notConfigured();
     try {
-      // Hàm delete_current_user chạy phía server với quyền của chính người
-      // dùng đang đăng nhập (xem SQL trong ACCOUNTS_PLAN.md, mục store).
+      const { data: sessionData } = await supabase.auth.getSession();
+      const uid = sessionData.session?.user?.id ?? null;
+      if (!uid) return { ok: false, error: 'Anh chưa đăng nhập.' };
+
+      // Dọn file ảnh của các bài rao do chính mình đăng trước khi xoá
+      // tài khoản (best-effort: server chưa có cột owner_id thì bỏ qua,
+      // RPC bên dưới vẫn xoá tài khoản + tin đăng).
+      try {
+        const { data: ownListings } = await supabase
+          .from('listings')
+          .select('images')
+          .eq('owner_id', uid);
+        const paths = (ownListings ?? [])
+          .flatMap((row: { images?: string[] | null }) => row.images ?? [])
+          .map(listingImagePathFromUrl)
+          .filter((path): path is string => !!path);
+        if (paths.length > 0) {
+          await supabase.storage.from('listing-images').remove(paths);
+        }
+      } catch {
+        // bỏ qua — không chặn việc xoá tài khoản vì dọn ảnh
+      }
+
+      // Hàm delete_current_user chạy phía server (security definer), chỉ
+      // xoá đúng auth.uid(): tin rao + tin tuyển + báo cáo + roster riêng
+      // của người này, rồi xoá luôn auth user. Xem file SQL App Store
+      // 2026-12-21 và SQL riêng tư roster (chạy sau, bản hàm đầy đủ nhất).
       const { error } = await supabase.rpc('delete_current_user');
       if (error) {
         // RPC chưa được tạo trên Supabase (PostgREST báo PGRST202 / 404):
@@ -226,8 +256,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return fail(error, 'Xoá tài khoản không thành công.');
       }
-      // Đã xoá phía server → đăng xuất để xoá luôn phiên lưu trên máy này.
-      await supabase.auth.signOut();
+      // Đã xoá phía server -> xoá bucket dữ liệu local của tài khoản này
+      // và meta đồng bộ (tránh tin đã xoá "hồi sinh" qua tombstone cũ),
+      // rồi đăng xuất phiên local để app về chế độ khách. Bucket khách
+      // và bucket của tài khoản khác không bị đụng vào.
+      await AsyncStorage.multiRemove([bucketKeyFor(STORAGE_KEY, uid), SYNC_META_KEY]).catch(
+        () => {},
+      );
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
       return { ok: true };
     } catch (e) {
       return fail(e, 'Xoá tài khoản không thành công.');

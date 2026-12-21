@@ -42,26 +42,34 @@ const roster = S.seedRoster();
 const hosts = L.hostsOf(roster);
 eq('8 hosts', hosts.length, 8);
 eq('12 total players (8 hosts + 4 guests)', roster.length, 12);
-const tam = hosts.find((h) => h.name === 'Tâm');
-eq('Tâm is female', tam.gender, 'female');
-eq('Tâm skill Y', tam.skill, 'Y');
-const thanhNam = hosts.find((h) => h.name === 'Thanh Nam');
-const tnGuests = L.guestsOf(roster, thanhNam.id);
-eq('Thanh Nam has 1 guest', tnGuests.length, 1);
-eq("Thanh Nam's guest is female", tnGuests[0].gender, 'female');
-eq("Thanh Nam's guest label", tnGuests[0].name, 'Bạn của Thanh Nam');
+const player8 = hosts.find((h) => h.name === 'Người chơi 8');
+eq('Người chơi 8 is female', player8.gender, 'female');
+eq('Người chơi 8 skill Y', player8.skill, 'Y');
+const player3 = hosts.find((h) => h.name === 'Người chơi 3');
+const tnGuests = L.guestsOf(roster, player3.id);
+eq('Người chơi 3 has 1 guest', tnGuests.length, 1);
+eq("Người chơi 3's guest is female", tnGuests[0].gender, 'female');
+eq("Người chơi 3's guest label", tnGuests[0].name, 'Bạn của Người chơi 3');
 check(
   'all 4 seeded guests are female',
   roster.filter((p) => p.guestOfId !== null).every((g) => g.gender === 'female'),
 );
-const trieu = hosts.find((h) => h.name === 'Triệu');
-eq('Triệu skill TBY-', trieu.skill, 'TBY-');
-eq('Triệu partySize 2', trieu.partySize, 2);
+const player1 = hosts.find((h) => h.name === 'Người chơi 1');
+eq('Người chơi 1 skill TBY-', player1.skill, 'TBY-');
+eq('Người chơi 1 partySize 2', player1.partySize, 2);
+check(
+  'seed roster contains no real group names',
+  !hosts.some((h) => ['Triệu', 'Thuận', 'Thanh Nam', 'Huyền', 'Thái', 'Quang Tâm', 'Quang', 'Tâm'].includes(h.name)),
+);
+eq('seed host names are neutral samples', hosts.map((h) => h.name), [
+  'Người chơi 1', 'Người chơi 2', 'Người chơi 3', 'Người chơi 4',
+  'Người chơi 5', 'Người chơi 6', 'Người chơi 7', 'Người chơi 8',
+]);
 
 // ------------------------------------------------------- guest gender integrity
 console.log('Guest gender integrity');
 let ps = S.seedRoster();
-const tn = () => ps.find((p) => p.name === 'Thanh Nam');
+const tn = () => ps.find((p) => p.name === 'Người chơi 3');
 const tnGuest = () => ps.find((p) => p.guestOfId === tn().id);
 
 // 1) Host gender flip never touches the guest
@@ -81,13 +89,13 @@ ps = L.setHostGender(ps, tn().id, 'male');
 
 // 3) Brand-new slots default to host gender at creation only; explicit guest
 //    gender is remembered per slot.
-let qs = L.addHost([], 'Quang', 'male').players;
-const q = () => qs.find((p) => p.name === 'Quang');
+let qs = L.addHost([], 'Chủ A', 'male').players;
+const q = () => qs.find((p) => p.name === 'Chủ A');
 qs = L.setPartySize(qs, q().id, 3);
 let qGuests = L.guestsOf(qs, q().id);
 eq('x3 creates 2 guests', qGuests.length, 2);
 eq('new guests default to host gender (male)', qGuests.map((g) => g.gender), ['male', 'male']);
-eq('x3 guest labels', qGuests.map((g) => g.name), ['Bạn 1 của Quang', 'Bạn 2 của Quang']);
+eq('x3 guest labels', qGuests.map((g) => g.name), ['Bạn 1 của Chủ A', 'Bạn 2 của Chủ A']);
 qs = L.setGuestGender(qs, qGuests[1].id, 'female');
 qs = L.setPartySize(qs, q().id, 2); // removes slot 2
 qs = L.setPartySize(qs, q().id, 3); // regrows slot 2
@@ -108,36 +116,36 @@ check('carry-over: games reset to 0', carried.every((p) => p.games === 0));
 // 5) applyGendersByName never touches guest rows
 let as = S.seedRoster();
 as = L.applyGendersByName(as, [
-  { name: 'Bạn của Thanh Nam', gender: 'male' },
-  { name: 'Thanh Nam', gender: 'male' },
+  { name: 'Bạn của Người chơi 3', gender: 'male' },
+  { name: 'Người chơi 3', gender: 'male' },
 ]);
-const asGuest = as.find((p) => p.guestOfId !== null && p.name === 'Bạn của Thanh Nam');
+const asGuest = as.find((p) => p.guestOfId !== null && p.name === 'Bạn của Người chơi 3');
 eq('guest named in apply-list stays female', asGuest.gender, 'female');
 
 // 6) Rename host: guest labels follow, genders untouched
 let rs = S.seedRoster();
-const rsTn = rs.find((p) => p.name === 'Thanh Nam');
-rs = L.renamePlayer(rs, rsTn.id, 'Thanh Nam Mới');
+const rsTn = rs.find((p) => p.name === 'Người chơi 3');
+rs = L.renamePlayer(rs, rsTn.id, 'Người chơi 3 Mới');
 const rsGuest = rs.find((p) => p.guestOfId === rsTn.id);
-eq('guest label follows host rename', rsGuest.name, 'Bạn của Thanh Nam Mới');
+eq('guest label follows host rename', rsGuest.name, 'Bạn của Người chơi 3 Mới');
 eq('guest gender untouched by rename', rsGuest.gender, 'female');
 
 // 7) Unicode-normalised duplicate detection (NFD input of an existing name)
-const nfd = 'Triệu'.normalize('NFD');
+const nfd = 'Người chơi 1'.normalize('NFD');
 eq('addHost rejects NFD duplicate', L.addHost(S.seedRoster(), nfd, 'male'), null);
 check('addHost accepts a genuinely new name', L.addHost(S.seedRoster(), 'Người Mới', 'female') !== null);
 
 // ------------------------------------------------- guest skill independence
 console.log('Guest skill independence');
 let ks = S.seedRoster();
-const kTn = () => ks.find((p) => p.name === 'Thanh Nam');
+const kTn = () => ks.find((p) => p.name === 'Người chơi 3');
 const kTnGuest = () => ks.find((p) => p.guestOfId === kTn().id);
-const kTrieu = () => ks.find((p) => p.name === 'Triệu');
+const kTrieu = () => ks.find((p) => p.name === 'Người chơi 1');
 const kTrieuGuest = () => ks.find((p) => p.guestOfId === kTrieu().id);
 
-// 1) A guest does NOT inherit the host's skill: Triệu is TBY-, his guest
+// 1) A guest does NOT inherit the host's skill: Người chơi 1 is TBY-, their guest
 //    starts at the new-player default TBY.
-eq("seeded guest does not inherit host skill (Triệu TBY- -> guest TBY)", kTrieuGuest().skill, 'TBY');
+eq("seeded guest does not inherit host skill (Người chơi 1 TBY- -> guest TBY)", kTrieuGuest().skill, 'TBY');
 
 // 2) Changing a HOST's skill never touches any guest
 ks = L.setHostSkill(ks, kTn().id, 'TB');
@@ -161,8 +169,8 @@ eq('new guest of a TB host defaults to TBY (not copied)', nGuest().skill, 'TBY')
 
 // 5) Per-slot skills survive shrink/regrow — even if the host's skill
 //    changes while a slot is gone, the slot returns with its OWN skill.
-let ws = L.addHost([], 'Quang', 'male', 'TBY').players;
-const w = () => ws.find((p) => p.name === 'Quang');
+let ws = L.addHost([], 'Chủ A', 'male', 'TBY').players;
+const w = () => ws.find((p) => p.name === 'Chủ A');
 ws = L.setPartySize(ws, w().id, 3);
 let wGuests = L.guestsOf(ws, w().id);
 ws = L.setGuestSkill(ws, wGuests[0].id, 'Y');
@@ -491,7 +499,7 @@ eq('rounded shares still sum exactly', shares3.reduce((s, x) => s + x.total, 0),
 
 // 17/11/2026 regression: expense total mistyped as 35đ while fixed amounts
 // already total 440000đ. Old code dumped the whole -439965đ difference onto
-// the largest payer (Thanh Nam). Now nobody goes negative: fixed payers keep
+// the largest payer. Now nobody goes negative: fixed payers keep
 // their exact amounts and the rest pay 0.
 const exp4 = {
   id: 'e4', name: 'Tiền sân', amount: 35,
@@ -753,8 +761,8 @@ const perSlot = (totals, players, name) => {
   return totals.perRepTotal[h.id];
 };
 check(
-  'female rep (Huyền, x2 with female guest) pays the same as male rep (Triệu, x2 with female guest) up to rounding — equal slots, no gender rate (each slot rounds to whole đồng, then the ≤12đ remainder is reconciled on one payer)',
-  Math.abs(perSlot(totalsBig, seed, 'Huyền') - perSlot(totalsBig, seed, 'Triệu')) <= 12,
+  'female rep (Người chơi 4, x2 with female guest) pays the same as male rep (Người chơi 1, x2 with female guest) up to rounding — equal slots, no gender rate (each slot rounds to whole đồng, then the ≤12đ remainder is reconciled on one payer)',
+  Math.abs(perSlot(totalsBig, seed, 'Người chơi 4') - perSlot(totalsBig, seed, 'Người chơi 1')) <= 12,
 );
 
 // ------------------------------------------------------------- calculator
@@ -787,24 +795,24 @@ eq('relative label N days', L.relativeDayLabel('2026-11-20', '2026-11-17'), 'cò
 console.log('Remove guest');
 {
   let ps = S.seedRoster();
-  const thanhNam = ps.find((p) => p.name === 'Thanh Nam');
-  const guest = L.guestsOf(ps, thanhNam.id)[0];
-  eq('seed guest of Thanh Nam is female', guest.gender, 'female');
+  const player3 = ps.find((p) => p.name === 'Người chơi 3');
+  const guest = L.guestsOf(ps, player3.id)[0];
+  eq('seed guest of Người chơi 3 is female', guest.gender, 'female');
   ps = L.removeGuest(ps, guest.id);
-  eq('guest row removed', L.guestsOf(ps, thanhNam.id).length, 0);
-  eq('host party size back to 1', ps.find((p) => p.id === thanhNam.id).partySize, 1);
+  eq('guest row removed', L.guestsOf(ps, player3.id).length, 0);
+  eq('host party size back to 1', ps.find((p) => p.id === player3.id).partySize, 1);
 
   // Removing the FIRST of two guests keeps the second guest's own gender.
   const base = S.seedRoster();
-  let ps2 = L.setPartySize(base, base.find((p) => p.name === 'Quang').id, 3);
-  const quang = ps2.find((p) => p.name === 'Quang');
+  let ps2 = L.setPartySize(base, base.find((p) => p.name === 'Người chơi 7').id, 3);
+  const quang = ps2.find((p) => p.name === 'Người chơi 7');
   const [g1, g2] = L.guestsOf(ps2, quang.id);
   ps2 = L.setGuestGender(ps2, g2.id, 'male');
   ps2 = L.removeGuest(ps2, g1.id);
   const remaining = L.guestsOf(ps2, quang.id);
   eq('one guest remains after removing the first', remaining.length, 1);
   eq('remaining guest keeps its own gender', remaining[0].gender, 'male');
-  eq('remaining guest renumbered', remaining[0].name, 'Bạn của Quang');
+  eq('remaining guest renumbered', remaining[0].name, 'Bạn của Người chơi 7');
   eq('removeGuest on a host is a no-op', L.removeGuest(ps2, quang.id), ps2);
 }
 
@@ -1118,20 +1126,23 @@ eq(
 );
 eq('featured: none featured -> unchanged', L.featuredFirst([{ name: 'a' }, { name: 'b' }]).map((x) => x.name), ['a', 'b']);
 eq('featured: empty -> empty', L.featuredFirst([]), []);
+// Demo featured slots removed 2026-12-21 for the App Store build (ad
+// sales deferred by the user) — mechanism stays, data carries no flags.
 eq(
-  'featured: demo court slot is Gia Hân',
+  'featured: no demo court slot in store data',
   sugg.filter((c) => c.featured).map((c) => c.name),
-  ['Sân Cầu Lông Gia Hân'],
+  [],
+);
+check(
+  'featured: Gia Hân still listed in Dĩ An after filtering',
+  L.filterCourts(sugg, { query: '', area: 'Dĩ An', priceBand: 'all' }).some(
+    (c) => c.name === 'Sân Cầu Lông Gia Hân',
+  ),
 );
 eq(
-  'featured: Gia Hân pins above Dĩ An list after filtering',
-  L.featuredFirst(L.filterCourts(sugg, { query: '', area: 'Dĩ An', priceBand: 'all' }))[0].name,
-  'Sân Cầu Lông Gia Hân',
-);
-eq(
-  'featured: demo directory slots',
+  'featured: no demo directory slots in store data',
   [...H.SHOPS, ...H.COACHES].filter((e) => e.featured).map((e) => e.id).sort(),
-  ['coach-quang-sport', 'shop-vnb-tdm'],
+  [],
 );
 
 // ------------------------------------------------------- listing images
@@ -1297,6 +1308,83 @@ console.log('Party sizes x4 / x5');
     'guard: shrink allowed when only kept guests are on court',
     !shrinkBlocked(x5, xHost().id, 4, matchWith([g4[0].id, g4[1].id, g4[2].id, 'zz1'])),
   );
+}
+
+// ------------------------------------------------------- UGC report/block
+console.log('UGC block author (App Store guideline 1.2)');
+{
+  let blocked = [];
+  blocked = L.addBlockedAuthor(blocked, 'user-123', 'Người Lạ');
+  eq('block by ownerId key', blocked[0].key, 'uid:user-123');
+  check('blocked by uid even if name differs', L.isBlockedAuthor(blocked, 'user-123', 'Tên Khác'));
+  check('other uid not blocked', !L.isBlockedAuthor(blocked, 'user-999', 'Người Lạ'));
+  blocked = L.addBlockedAuthor(blocked, 'user-123', 'Người Lạ');
+  eq('no duplicate block', blocked.length, 1);
+  // Legacy posts without ownerId fall back to normalised author name.
+  blocked = L.addBlockedAuthor(blocked, null, '  Anh   Ba ');
+  check('legacy name block matches normalised', L.isBlockedAuthor(blocked, null, 'anh ba'));
+  check('empty author never blocked', !L.isBlockedAuthor(blocked, null, ''));
+  blocked = L.removeBlockedAuthor(blocked, 'uid:user-123');
+  check('unblock works', !L.isBlockedAuthor(blocked, 'user-123', 'Người Lạ'));
+  eq('authorKey empty without id/name', L.authorKey(null, '  '), '');
+}
+
+// ------------------------------------------------------- no demo featured
+console.log('No demo featured slots in store data');
+{
+  const courts = S.seedSavedCourts();
+  check('no featured demo court', courts.every((c) => !c.featured));
+  check('no featured demo shop/coach', [...H.SHOPS, ...H.COACHES].every((e) => !e.featured));
+  // Mechanism itself stays intact for a future paid slot.
+  const ordered = L.featuredFirst([{ id: 'a' }, { id: 'b', featured: true }]);
+  eq('featuredFirst mechanism intact', ordered[0].id, 'b');
+}
+
+// ------------------------------------------------- roster privacy by owner
+console.log('Roster privacy (owner-only sync, chốt 2026-12-21)');
+{
+  // Only same bucket + same session syncs the private roster.
+  eq('guest bucket never syncs roster', L.rosterSyncDecision(null, 'uid-a'), 'skip-guest');
+  eq('no session never syncs roster', L.rosterSyncDecision('uid-a', null), 'skip-guest');
+  eq('both guest never syncs roster', L.rosterSyncDecision(null, null), 'skip-guest');
+  eq('other account bucket does not sync', L.rosterSyncDecision('uid-a', 'uid-b'), 'skip-mismatch');
+  eq('own bucket + own session syncs', L.rosterSyncDecision('uid-a', 'uid-a'), 'sync');
+  eq('blank ids treated as guest', L.rosterSyncDecision('  ', 'uid-a'), 'skip-guest');
+
+  // Server rows: only the owner's rows survive; legacy rows without
+  // owner_id (pre-SQL table) and other owners' rows are dropped.
+  const rows = [
+    { id: 'p1', owner_id: 'uid-a' },
+    { id: 'p2', owner_id: 'uid-b' },
+    { id: 'p3', owner_id: null },
+    { id: 'p4' },
+    { id: 'p5', owner_id: ' uid-a ' },
+  ];
+  eq(
+    'filter keeps only owner rows',
+    L.filterRosterRowsForOwner(rows, 'uid-a').map((r) => r.id),
+    ['p1', 'p5'],
+  );
+  eq('filter for guest keeps nothing', L.filterRosterRowsForOwner(rows, null), []);
+
+  // Sign-out cleanup: guest bucket copies of the signed-in roster are
+  // removed (with their guest slots); guest-created players stay.
+  const seed = S.seedRoster();
+  const signedInIds = seed.map((p) => p.id);
+  const ownGuestPlayer = { ...seed[1], id: 'guest-own-1', name: 'Bạn Khách Tự Tạo', guestOfId: null, partySize: 1 };
+  const polluted = [...seed, ownGuestPlayer];
+  const cleaned = L.cleanGuestRoster(polluted, signedInIds, S.seedRoster());
+  eq('sign-out cleanup keeps only guest-created player', cleaned.map((p) => p.id), ['guest-own-1']);
+  // Fully polluted guest bucket falls back to the neutral seed.
+  const fallback = L.cleanGuestRoster(seed, signedInIds, S.seedRoster());
+  eq(
+    'fully polluted guest bucket falls back to neutral seed',
+    L.hostsOf(fallback).map((h) => h.name),
+    ['Người chơi 1', 'Người chơi 2', 'Người chơi 3', 'Người chơi 4',
+     'Người chơi 5', 'Người chơi 6', 'Người chơi 7', 'Người chơi 8'],
+  );
+  // No signed-in roster -> guest roster untouched.
+  eq('cleanGuestRoster no-op without signed-in ids', L.cleanGuestRoster(seed, [], []), seed);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

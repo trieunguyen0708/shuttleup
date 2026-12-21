@@ -13,7 +13,6 @@ exports.byUserRating = byUserRating;
 exports.SHOPS = [
     {
         id: 'shop-vnb-tdm',
-        featured: true, // demo slot for the paid "Nổi bật" placement (built 2026-11-21)
         name: 'VNB Sports Thủ Dầu Một',
         address: '16 Trần Văn Ơn, Thủ Dầu Một, TP. Hồ Chí Minh',
         area: 'Thủ Dầu Một',
@@ -203,7 +202,6 @@ exports.COACHES = [
     },
     {
         id: 'coach-quang-sport',
-        featured: true, // demo slot for the paid "Nổi bật" placement (built 2026-11-21)
         name: 'Lớp học Quang Sport',
         address: 'D19, KDC VietSing, An Phú, Thuận An, TP. Hồ Chí Minh',
         area: 'Thuận An',

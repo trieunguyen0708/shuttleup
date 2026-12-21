@@ -20,6 +20,7 @@ import {
   SKILLS,
   fmtDate,
   formatMoney,
+  isBlockedAuthor,
   parseDMY,
   parseTimeHHmm,
   recruitStatus,
@@ -30,6 +31,7 @@ import {
   weekdayVi,
 } from './logic';
 import { useAuth } from './auth';
+import { BlockedAuthorsBox, CommunityRulesNote, ReportBlockButtons } from './moderation';
 import { isSupabaseConfigured } from './config';
 import { useStore } from './store';
 import { ActionButton, ChipButton, COLORS, confirmAction, Section, showMessage, SKILL_COLORS, SkillChip } from './ui';
@@ -149,6 +151,15 @@ function RecruitCard({ post }: { post: RecruitPost }) {
         />
         <ActionButton label="Xoá" small danger onPress={remove} />
       </View>
+      <ReportBlockButtons
+        target={{
+          contentType: 'recruit',
+          contentId: post.id,
+          ownerId: post.ownerId ?? null,
+          authorName: post.hostName,
+          title: `Tuyển vãng lai tại ${post.courtName} ngày ${post.date}`,
+        }}
+      />
     </View>
   );
 }
@@ -317,6 +328,7 @@ function RecruitForm({ post, onDone }: { post?: RecruitPost; onDone: () => void 
       closed: false,
       createdAt: now,
       updatedAt: now,
+      ownerId: user?.id ?? null,
     };
     update((d) => ({ ...d, recruitPosts: [newPost, ...d.recruitPosts] }));
     setHostName('');
@@ -393,6 +405,7 @@ function RecruitForm({ post, onDone }: { post?: RecruitPost; onDone: () => void 
         </View>
       )}
       <TextInput style={styles.input} placeholder="Ghi chú (điểm hẹn, mang cầu gì…)" placeholderTextColor={COLORS.dim} value={note} onChangeText={setNote} />
+      <CommunityRulesNote />
       <ActionButton label={editing ? 'Lưu thay đổi' : 'Đăng tin'} onPress={submit} primary />
       {editing && <ActionButton label="Huỷ" onPress={onDone} />}
     </View>
@@ -403,7 +416,12 @@ export function RecruitSection() {
   const { data } = useStore();
   const [showForm, setShowForm] = useState(false);
   if (!data) return null;
-  const posts = sortRecruitPosts(data.recruitPosts ?? []);
+  // Ẩn tin của người đăng đã bị chặn trên máy này (guideline 1.2).
+  const posts = sortRecruitPosts(
+    (data.recruitPosts ?? []).filter(
+      (p) => !isBlockedAuthor(data.blockedAuthors, p.ownerId, p.hostName),
+    ),
+  );
   return (
     <Section title="🤝 Tuyển vãng lai">
       {posts.length === 0 && (
@@ -414,6 +432,7 @@ export function RecruitSection() {
       {posts.map((p) => (
         <RecruitCard key={p.id} post={p} />
       ))}
+      <BlockedAuthorsBox />
       {showForm ? (
         <RecruitForm onDone={() => setShowForm(false)} />
       ) : (

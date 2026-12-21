@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 
 import { displayNameOf, useAuth } from './auth';
-import { isSupabaseConfigured } from './config';
+import { isSupabaseConfigured, SHOW_PHONE_LOGIN, SHOW_SOCIAL_LOGIN } from './config';
 import { ActionButton, COLORS, confirmAction, Section } from './ui';
 
 /**
@@ -91,7 +91,7 @@ export function AuthSection() {
   const confirmDeleteAccount = () => {
     confirmAction(
       'Xoá tài khoản?',
-      'Tài khoản và thông tin đăng nhập của anh sẽ bị xoá vĩnh viễn khỏi hệ thống, không khôi phục được. Dữ liệu offline trên máy này vẫn giữ nguyên.',
+      'Tài khoản, thông tin đăng nhập và các tin rao/tin tuyển do anh đăng sẽ bị xoá vĩnh viễn khỏi hệ thống, không khôi phục được. Dữ liệu của tài khoản này trên máy cũng bị xoá và app chuyển về chế độ khách.',
       () =>
         confirmAction(
           'Xác nhận xoá tài khoản',
@@ -99,7 +99,7 @@ export function AuthSection() {
           () =>
             void run(
               () => auth.deleteAccount(),
-              'Đã xoá tài khoản. App chuyển về chế độ offline trên máy này.',
+              'Đã xoá tài khoản. App đã chuyển về chế độ khách trên máy này.',
             ),
           'Xoá vĩnh viễn',
         ),
@@ -200,12 +200,18 @@ export function AuthSection() {
         />
       </View>
 
-      <Text style={styles.orText}>— hoặc —</Text>
-
-      <View style={styles.formBox}>
-        <TextInput
-          style={styles.input}
-          placeholder="Số điện thoại (dạng +84901234567)"
+      {/* Đăng nhập SĐT OTP + mạng xã hội: ẨN ở bản store đầu vì provider
+          phía Supabase chưa cấu hình (Apple guideline 4.8 còn bắt buộc
+          Đăng nhập bằng Apple khi có Google/Facebook). Bật lại bằng cờ
+          SHOW_PHONE_LOGIN / SHOW_SOCIAL_LOGIN trong src/config.ts sau khi
+          cấu hình provider xong — code xử lý bên dưới giữ nguyên. */}
+      {SHOW_PHONE_LOGIN && (
+        <>
+          <Text style={styles.orText}>— hoặc —</Text>
+          <View style={styles.formBox}>
+            <TextInput
+              style={styles.input}
+              placeholder="Số điện thoại (dạng +84901234567)"
           placeholderTextColor={COLORS.dim}
           value={phone}
           onChangeText={setPhone}
@@ -234,12 +240,15 @@ export function AuthSection() {
             onPress={() => void sendOtp()}
           />
         )}
-      </View>
+          </View>
+        </>
+      )}
 
-      <Text style={styles.orText}>— hoặc —</Text>
-
-      <View style={styles.formBox}>
-        {Platform.OS === 'ios' && (
+      {SHOW_SOCIAL_LOGIN && (
+        <>
+          <Text style={styles.orText}>— hoặc —</Text>
+          <View style={styles.formBox}>
+            {Platform.OS === 'ios' && (
           <ActionButton
             label="Đăng nhập bằng Apple"
             onPress={() => void run(() => auth.signInWithOAuth('apple'))}
@@ -249,11 +258,13 @@ export function AuthSection() {
           label="Đăng nhập bằng Google"
           onPress={() => void run(() => auth.signInWithOAuth('google'))}
         />
-        <ActionButton
-          label="Đăng nhập bằng Facebook"
-          onPress={() => void run(() => auth.signInWithOAuth('facebook'))}
-        />
-      </View>
+            <ActionButton
+              label="Đăng nhập bằng Facebook"
+              onPress={() => void run(() => auth.signInWithOAuth('facebook'))}
+            />
+          </View>
+        </>
+      )}
 
       {!!message && (
         <Text style={[styles.msg, message.ok ? styles.msgOk : styles.msgErr]}>

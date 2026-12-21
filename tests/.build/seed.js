@@ -10,17 +10,18 @@ exports.BOOKING_STATUS_LABEL = {
     done: 'Đã chơi',
     cancelled: 'Đã huỷ',
 };
-/** The group's current known roster (17/11/2026 session shape), fully editable. */
+/** Neutral sample roster for the store build ("Người chơi 1"…"Người chơi 8"),
+ *  keeping a realistic session shape; fully editable in-app. */
 function seedRoster() {
     const defs = [
-        { name: 'Triệu', gender: 'male', skill: 'TBY-', size: 2, guests: ['female'] },
-        { name: 'Thuận', gender: 'male', skill: 'TBY-', size: 1, guests: [] },
-        { name: 'Thanh Nam', gender: 'male', skill: 'TBY', size: 2, guests: ['female'] },
-        { name: 'Huyền', gender: 'female', skill: 'TBY-', size: 2, guests: ['female'] },
-        { name: 'Thái', gender: 'male', skill: 'TBY', size: 1, guests: [] },
-        { name: 'Quang Tâm', gender: 'male', skill: 'TBY', size: 1, guests: [] },
-        { name: 'Quang', gender: 'male', skill: 'TBY', size: 2, guests: ['female'] },
-        { name: 'Tâm', gender: 'female', skill: 'Y', size: 1, guests: [] },
+        { name: 'Người chơi 1', gender: 'male', skill: 'TBY-', size: 2, guests: ['female'] },
+        { name: 'Người chơi 2', gender: 'male', skill: 'TBY-', size: 1, guests: [] },
+        { name: 'Người chơi 3', gender: 'male', skill: 'TBY', size: 2, guests: ['female'] },
+        { name: 'Người chơi 4', gender: 'female', skill: 'TBY-', size: 2, guests: ['female'] },
+        { name: 'Người chơi 5', gender: 'male', skill: 'TBY', size: 1, guests: [] },
+        { name: 'Người chơi 6', gender: 'male', skill: 'TBY', size: 1, guests: [] },
+        { name: 'Người chơi 7', gender: 'male', skill: 'TBY', size: 2, guests: ['female'] },
+        { name: 'Người chơi 8', gender: 'female', skill: 'Y', size: 1, guests: [] },
     ];
     let players = [];
     for (const d of defs) {
@@ -139,7 +140,6 @@ exports.SUGGESTED_COURTS = [
         courtsCount: 18,
         pricePerHour: null,
         priceNote: '40.000–70.000đ/giờ (tham khảo)',
-        featured: true, // demo slot for the paid "Nổi bật" placement (built 2026-11-21)
     },
     {
         name: 'Sân Cầu Lông Huy Cường',

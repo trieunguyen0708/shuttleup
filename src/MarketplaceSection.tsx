@@ -8,6 +8,7 @@ import { directoryStyles as styles } from './DirectoryShared';
 import {
   formatMoney,
   isAdminEmail,
+  isBlockedAuthor,
   isRemoteImageUri,
   listingImagePathFromUrl,
   MAX_LISTING_IMAGES,
@@ -18,6 +19,7 @@ import { ADMIN_EMAIL, isSupabaseConfigured } from './config';
 import { useAuth } from './auth';
 import type { SaleListing } from './store';
 import { useStore } from './store';
+import { BlockedAuthorsBox, CommunityRulesNote, ReportBlockButtons } from './moderation';
 import { supabase } from './supabase';
 import { ActionButton, COLORS, confirmAction, Section, showMessage } from './ui';
 
@@ -157,6 +159,15 @@ function ListingCard({ listing }: { listing: SaleListing }) {
         <ActionButton label={listing.sold ? 'Mở bán lại' : 'Đã bán'} small onPress={toggleSold} />
         <ActionButton label={canDelete ? 'Xoá' : '🔒 Xoá'} small danger onPress={remove} />
       </View>
+      <ReportBlockButtons
+        target={{
+          contentType: 'listing',
+          contentId: listing.id,
+          ownerId: listing.ownerId ?? null,
+          authorName: listing.sellerName,
+          title: listing.title,
+        }}
+      />
     </View>
   );
 }
@@ -292,6 +303,7 @@ function AddListingForm() {
       images,
       sold: false,
       createdAt: todayISO(),
+      ownerId: user?.id ?? null,
     };
     update((d) => ({ ...d, listings: [listing, ...d.listings] }));
     setTitle('');
@@ -344,6 +356,7 @@ function AddListingForm() {
       <Text style={styles.dim}>
         Ảnh sẽ tự tải lên khi có mạng và anh đã đăng nhập tài khoản nhóm — người mua mở bài là thấy ảnh ngay.
       </Text>
+      <CommunityRulesNote />
       <ActionButton label="Đăng bài" onPress={submit} primary />
     </View>
   );
@@ -352,8 +365,12 @@ function AddListingForm() {
 export function MarketplaceSection() {
   const { data } = useStore();
   if (!data) return null;
-  const openListings = data.listings.filter((l) => !l.sold);
-  const soldListings = data.listings.filter((l) => l.sold);
+  // Ẩn tin của người đăng đã bị chặn trên máy này (guideline 1.2).
+  const visible = data.listings.filter(
+    (l) => !isBlockedAuthor(data.blockedAuthors, l.ownerId, l.sellerName),
+  );
+  const openListings = visible.filter((l) => !l.sold);
+  const soldListings = visible.filter((l) => l.sold);
   return (
     <Section title="🛍 Rao bán & pass đồ">
       <Text style={styles.dim}>
@@ -368,6 +385,7 @@ export function MarketplaceSection() {
       {soldListings.map((l) => (
         <ListingCard key={l.id} listing={l} />
       ))}
+      <BlockedAuthorsBox />
       <AddListingForm />
     </Section>
   );

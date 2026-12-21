@@ -33,3 +33,29 @@ export const isSupabaseConfigured =
  * 2026-11-21, KHÔNG phải email tài khoản Expo.
  */
 export const ADMIN_EMAIL = 'trieunguyen0708@gmail.com';
+
+/**
+ * CỜ BẬT/TẮT CÁCH ĐĂNG NHẬP — bản store đầu tiên (2026-12-21) CHỈ mở
+ * đăng nhập email + chế độ khách:
+ *   - Google/Facebook/Apple: provider phía Supabase CHƯA cấu hình, nút
+ *     bấm vào sẽ lỗi. Ngoài ra Apple guideline 4.8: app iOS cho đăng nhập
+ *     bằng dịch vụ bên thứ ba (Google/Facebook) thì BẮT BUỘC có thêm
+ *     "Đăng nhập bằng Apple" chạy thật. Chưa đủ cả hai điều kiện nên ẩn.
+ *   - Số điện thoại OTP: chưa nối nhà cung cấp SMS (Twilio trả phí).
+ * Code đường đăng nhập (src/auth.tsx: signInWithOAuth/signInWithPhone)
+ * GIỮ NGUYÊN. Cách bật lại: cấu hình provider trong Supabase Dashboard
+ * (Authentication → Providers; Apple cần Services ID + key từ tài khoản
+ * Apple Developer), test đăng nhập thật trên máy, rồi đổi cờ dưới đây
+ * thành true và phát hành bản mới.
+ */
+export const SHOW_SOCIAL_LOGIN = false;
+export const SHOW_PHONE_LOGIN = false;
+
+/**
+ * URL công khai dự kiến sau khi host (điền vào App Store Connect):
+ * privacy-policy.html + support.html ở thư mục gốc project. Tên miền
+ * xeptran.vn chưa xác nhận hoạt động — host xong phải mở thử hai link
+ * này ở chế độ ẩn danh trước khi nộp duyệt.
+ */
+export const PRIVACY_POLICY_URL = 'https://xeptran.vn/chinh-sach-bao-mat.html';
+export const SUPPORT_URL = 'https://xeptran.vn/ho-tro.html';

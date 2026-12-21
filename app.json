@@ -19,7 +19,10 @@
     },
     "ios": {
       "bundleIdentifier": "com.trieunguyen0708.xeptran",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "name": "Xếp Trận Cầu Lông",
     "scheme": "xeptran",
@@ -45,13 +48,14 @@
         "expo-image-picker",
         {
           "photosPermission": "Ứng dụng cần quyền truy cập thư viện ảnh để bạn đính kèm ảnh tình trạng món đồ rao bán.",
-          "cameraPermission": "Ứng dụng cần quyền dùng camera để chụp ảnh món đồ rao bán."
+          "cameraPermission": "Ứng dụng cần quyền dùng camera để chụp ảnh món đồ rao bán.",
+          "microphonePermission": false
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Ứng dụng dùng vị trí để tìm sân và shop cầu lông gần bạn"
+          "locationWhenInUsePermission": "Ứng dụng dùng vị trí của bạn để tìm sân và shop cầu lông gần bạn, chỉ khi bạn bấm tìm sân gần tôi."
         }
       ]
     ]

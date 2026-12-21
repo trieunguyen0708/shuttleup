@@ -13,70 +13,98 @@
 </head>
 <body>
 
-<p class="draft"><strong>Nội dung đã chốt 21/11/2026 — chưa đăng.</strong> Trang này sẽ đăng tại
-<code>https://xeptran.vn/chinh-sach-bao-mat.html</code> khi tên miền xeptran.vn hoạt động.</p>
+<p class="draft"><strong>Bản cập nhật 21/12/2026 — chờ đăng công khai.</strong> Trang này sẽ đăng tại
+<code>https://xeptran.vn/chinh-sach-bao-mat.html</code> khi tên miền xeptran.vn hoạt động
+(hoặc địa chỉ host chính thức được ghi trong App Store Connect). Dòng ghi chú này sẽ được gỡ khi đăng.</p>
 
 <h1>Chính sách bảo mật — Xếp Trận Cầu Lông</h1>
-<p class="meta">Ngày hiệu lực: 21/11/2026<br>
+<p class="meta">Ngày hiệu lực: 21/12/2026<br>
 Ứng dụng: Xếp Trận Cầu Lông, phiên bản 1.0.0<br>
 Nhà phát triển: Nguyễn Quang Triệu</p>
 
 <h2>1. Ứng dụng này làm gì</h2>
-<p>Xếp Trận Cầu Lông giúp một nhóm bạn chơi cầu lông xếp trận đánh đôi, chia tiền sân
-và rao bán / pass đồ cầu lông với nhau. Ứng dụng có thể dùng hoàn toàn ngoại tuyến
-trên máy của bạn; tính năng tài khoản nhóm (đăng nhập và đồng bộ) dùng máy chủ
-Supabase đã được thiết lập.</p>
+<p>Xếp Trận Cầu Lông giúp một nhóm bạn chơi cầu lông xếp trận đánh đôi, chia tiền sân,
+tìm sân/shop gần bạn, rao bán / pass đồ cầu lông và đăng tin tuyển người chơi vãng lai.
+Ứng dụng dùng được ở chế độ khách (không đăng nhập) ngay trên máy của bạn; tính năng
+tài khoản nhóm (đăng nhập bằng email và đồng bộ) dùng máy chủ Supabase.</p>
 
 <h2>2. Dữ liệu chúng tôi thu thập</h2>
-<p><strong>Khi bạn tạo tài khoản nhóm:</strong> tên hiển thị, địa chỉ email và/hoặc
-số điện thoại bạn dùng để đăng nhập (đăng nhập bằng email, Google, Facebook,
-Apple hoặc mã OTP gửi qua SMS).</p>
-<p><strong>Khi bạn dùng tính năng nhóm:</strong> danh sách người chơi (tên, giới tính,
-trình độ, số suất đại diện và thông tin khách đi cùng), các bài rao bán
-(tiêu đề, giá, tình trạng mới/cũ, tên người bán, số điện thoại, ghi chú)
-và các bài tuyển vãng lai (tên người đăng, số điện thoại, tên sân, ngày
-giờ chơi, số người cần thêm, trình độ, phí mỗi người).
-Ba loại dữ liệu này được đồng bộ giữa các thành viên đã đăng nhập trong nhóm.</p>
+<p><strong>Khi bạn tạo tài khoản nhóm:</strong> tên hiển thị và địa chỉ email bạn dùng để
+đăng nhập. Mật khẩu được lưu ở dạng mã hoá một chiều (hash) phía máy chủ xác thực,
+chúng tôi không xem được mật khẩu của bạn.</p>
+<p><strong>Khi bạn dùng tính năng nhóm, các dữ liệu sau được đồng bộ trên máy chủ:</strong></p>
+<ul>
+  <li><strong>Danh sách người chơi</strong> của tài khoản của bạn: tên, giới tính, trình độ,
+  số suất đại diện và thông tin khách đi cùng. Danh sách này là dữ liệu riêng của tài
+  khoản của bạn — khách chưa đăng nhập và tài khoản khác không xem được.</li>
+  <li><strong>Bài rao bán / pass đồ</strong> bạn đăng: tiêu đề, giá, tình trạng mới/cũ,
+  tên người bán, số điện thoại liên hệ, ghi chú và ảnh tình trạng món đồ bạn đính kèm.</li>
+  <li><strong>Tin tuyển vãng lai</strong> bạn đăng: tên người đăng, tên sân, ngày giờ chơi,
+  số người cần thêm, trình độ, phí mỗi người, ghi chú, link nhóm Zalo và ảnh mã QR nhóm
+  Zalo nếu bạn đính kèm.</li>
+  <li><strong>Báo cáo nội dung</strong> bạn gửi: loại tin bị báo cáo, lý do báo cáo và
+  tài khoản gửi báo cáo, để quản trị viên kiểm tra và xử lý.</li>
+</ul>
+<p>Bài rao và tin tuyển là nội dung công khai: người dùng khác
+(kể cả khách chưa đăng nhập) có thể xem các nội dung này trong ứng dụng. Chỉ đăng thông
+tin bạn đồng ý công khai — ví dụ số điện thoại trong bài rao sẽ hiện cho người xem để
+liên hệ mua đồ. Đăng bài mới cần đăng nhập; khách chưa đăng nhập chỉ xem.</p>
 <p><strong>Chỉ lưu trên máy của bạn, không đồng bộ:</strong> buổi chơi (ngày, số sân),
-trận đang xếp, các khoản chia tiền, sân đã lưu, đặt sân và đánh giá của bạn.
-Nếu bạn không đăng nhập, toàn bộ dữ liệu chỉ nằm trên máy của bạn.</p>
+trận đang xếp, các khoản chia tiền, sân đã lưu, đặt sân, đánh giá sao của bạn và danh
+sách người đăng bạn đã chặn. Nếu bạn không đăng nhập, dữ liệu cá nhân chỉ nằm trên máy
+của bạn. Dữ liệu trên máy được tách riêng theo từng tài khoản đăng nhập.</p>
 
 <h2>3. Vị trí</h2>
 <p>Ứng dụng chỉ dùng vị trí của bạn khi bạn bấm “Tìm sân gần tôi”, để sắp xếp các sân
 theo khoảng cách ngay trên máy. Vị trí không được gửi lên máy chủ và không được lưu
 lại. Bạn có thể từ chối quyền vị trí và vẫn dùng mọi tính năng khác bình thường.</p>
 
-<h2>4. Dữ liệu được lưu ở đâu và ai xem được</h2>
-<p>Dữ liệu nhóm được lưu trên máy chủ Supabase (đặt tại Singapore) và chỉ
-thành viên đã đăng nhập mới đọc/ghi được; người chưa đăng nhập không xem được
-dữ liệu nhóm. Phiên đăng nhập được lưu trên máy của bạn để bạn không phải đăng
-nhập lại mỗi lần mở ứng dụng.</p>
+<h2>4. Ảnh và camera</h2>
+<p>Ứng dụng chỉ truy cập thư viện ảnh / camera khi bạn chọn đính kèm ảnh vào bài rao
+hoặc ảnh mã QR nhóm Zalo. Ảnh bạn chọn được tải lên kho lưu trữ của máy chủ nhóm để
+người xem bài thấy được. Ứng dụng không tự quét hay tải ảnh nào khác trên máy bạn.</p>
 
-<h2>5. Bên thứ ba</h2>
+<h2>5. Dữ liệu được lưu ở đâu và ai xem được</h2>
+<p>Dữ liệu được lưu trên máy chủ Supabase (đặt tại Singapore). Bài rao và tin tuyển
+xem được ở chế độ khách; việc đăng/sửa/xoá cần đăng nhập. Danh sách người chơi chỉ
+tài khoản chủ của danh sách đó xem và đồng bộ được.
+Báo cáo nội dung chỉ quản trị viên xem được. Phiên đăng nhập được lưu trên máy của bạn
+để bạn không phải đăng nhập lại mỗi lần mở ứng dụng.</p>
+
+<h2>6. Quy định cộng đồng, báo cáo và chặn</h2>
+<p>Chỉ đăng tin cầu lông thật. Không đăng nội dung phản cảm, lừa đảo, spam hay quấy rối
+người khác. Mỗi bài rao và tin tuyển đều có nút <strong>Báo cáo</strong> và nút
+<strong>Chặn người đăng</strong> (ẩn toàn bộ tin của người đó trên máy của bạn, bỏ chặn
+được). Quản trị viên kiểm tra các báo cáo và gỡ nội dung vi phạm; tài khoản đăng nội
+dung vi phạm có thể bị khoá.</p>
+
+<h2>7. Bên thứ ba</h2>
 <ul>
-  <li><strong>Supabase</strong> — lưu trữ và xác thực tài khoản nhóm.</li>
-  <li><strong>Google, Facebook, Apple</strong> — chỉ dùng khi bạn chọn đăng nhập bằng
-  tài khoản đó; chúng tôi không nhận mật khẩu tài khoản mạng xã hội của bạn.</li>
-  <li><strong>Dịch vụ gửi SMS</strong> — chỉ dùng khi bạn chọn đăng nhập bằng số điện
-  thoại, để gửi mã OTP 6 số.</li>
+  <li><strong>Supabase</strong> — lưu trữ dữ liệu nhóm và xác thực tài khoản (máy chủ tại Singapore).</li>
+  <li><strong>Zalo</strong> — chỉ khi bạn tự bấm vào link/ mã QR nhóm Zalo trong tin tuyển;
+  ứng dụng không gửi dữ liệu của bạn cho Zalo.</li>
 </ul>
+<p>Phiên bản hiện tại chỉ đăng nhập bằng email. Nếu sau này ứng dụng mở thêm đăng nhập
+bằng Google/Facebook/Apple hoặc số điện thoại, chính sách này sẽ được cập nhật trước khi
+các cách đăng nhập đó hoạt động.</p>
 
-<h2>6. Chúng tôi không làm gì với dữ liệu của bạn</h2>
-<p>Ứng dụng <strong>không có quảng cáo, không gắn bộ theo dõi phân tích
-(analytics)</strong>, không bán, cho thuê hay chia sẻ dữ liệu của bạn cho bên khác
-để quảng cáo.</p>
+<h2>8. Chúng tôi không làm gì với dữ liệu của bạn</h2>
+<p>Ứng dụng <strong>không có quảng cáo, không gắn bộ theo dõi phân tích (analytics),
+không theo dõi bạn qua các ứng dụng/trang web khác</strong>, không bán, cho thuê hay
+chia sẻ dữ liệu của bạn cho bên khác để quảng cáo.</p>
 
-<h2>7. Xoá tài khoản và dữ liệu</h2>
-<p>Bạn có thể xoá tài khoản ngay trong ứng dụng: mục “Tài khoản nhóm” → “Xoá tài khoản”
-(xác nhận 2 bước, không hoàn tác được). Sau khi xoá, bạn sẽ đăng xuất và tài khoản
-đăng nhập của bạn bị xoá khỏi máy chủ. Nếu muốn xoá cả bài rao bán bạn đã đăng,
-hãy liên hệ email ở mục 8 và chúng tôi sẽ xoá giúp.</p>
+<h2>9. Xoá tài khoản và dữ liệu</h2>
+<p>Bạn có thể xoá tài khoản ngay trong ứng dụng: tab “Học cầu” → mục “Tài khoản nhóm”
+→ “Xoá tài khoản” (xác nhận 2 bước, không hoàn tác được). Khi xoá, tài khoản đăng nhập,
+các bài rao và tin tuyển do bạn đăng, các báo cáo liên quan, danh sách người chơi riêng
+của tài khoản và dữ liệu của tài khoản trên máy này bị xoá; ứng dụng chuyển về chế độ
+khách với danh sách mẫu trung tính.</p>
 
-<h2>8. Liên hệ</h2>
-<p>Mọi thắc mắc về chính sách này hoặc yêu cầu về dữ liệu của bạn, xin liên hệ:
-<strong>congtytnhhthaiduongtrieu@gmail.com</strong>.</p>
+<h2>10. Liên hệ</h2>
+<p>Mọi thắc mắc về chính sách này, yêu cầu về dữ liệu của bạn hoặc báo cáo nội dung
+vi phạm, xin liên hệ: <strong>congtytnhhthaiduongtrieu@gmail.com</strong>.</p>
 
-<h2>9. Thay đổi chính sách</h2>
+<h2>11. Thay đổi chính sách</h2>
 <p>Nếu chính sách này thay đổi, chúng tôi sẽ cập nhật ngày hiệu lực ở đầu trang và
 thông báo trong ứng dụng khi có thay đổi quan trọng.</p>
 

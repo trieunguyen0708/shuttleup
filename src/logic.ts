@@ -454,9 +454,9 @@ export function removeGuest(players: Player[], guestId: string): Player[] {
 
 /**
  * Apply a name → gender classification to HOST rows only. Guest rows are
- * excluded from name matching by design (a guest named "Bạn của Thanh Nam"
+ * excluded from name matching by design (a guest named "Bạn của Người chơi 3"
  * must never be matched and overwritten). Matching ignores diacritics and
- * also tries the last word of the name (e.g. "Tâm" → "Quang Tâm").
+ * also tries the last word of the name (e.g. "3" → "Người chơi 3").
  */
 export function applyGendersByName(
   players: Player[],
@@ -1082,6 +1082,12 @@ export interface RecruitPost {
   closed: boolean;
   createdAt: string; // ISO timestamp
   updatedAt: string; // ISO timestamp
+  /**
+   * Id tài khoản Supabase của người đăng (cột owner_id phía server).
+   * null/thiếu = tin cũ đăng trước khi có cột này (2026-12-21) — app xử
+   * lý tương thích ngược: báo cáo/chặn vẫn chạy theo tên người đăng.
+   */
+  ownerId?: string | null;
 }
 
 export type RecruitStatus = 'open' | 'closed' | 'past';
@@ -1506,6 +1512,125 @@ export function decideLegacyMigration(input: LegacyMigrationInput): LegacyMigrat
   if (!input.hasLegacyData || input.alreadyMigrated) return 'none';
   if (!normalizeUserId(input.userId)) return 'wait';
   return input.userBucketExists ? 'discard' : 'assign';
+}
+
+// ------------------------------------------- riêng tư danh sách người chơi
+// Chốt 2026-12-21: roster là dữ liệu RIÊNG của từng tài khoản (cột
+// owner_id phía server), KHÔNG phải dữ liệu chung. Khách chưa đăng nhập
+// và tài khoản khác không được kéo/hiển thị roster của chủ. Bài rao +
+// tin tuyển vẫn công khai như cũ. Phần quyết định thuần ở đây để test
+// được; sync.ts/store.tsx thi hành.
+
+export type RosterSyncDecision = 'sync' | 'skip-guest' | 'skip-mismatch';
+
+/**
+ * Chỉ đồng bộ roster khi bucket đang hiển thị và phiên đăng nhập là
+ * CÙNG một tài khoản. Khách (bucket hoặc phiên trống) -> không kéo,
+ * không đẩy. Bucket của người này mà phiên của người kia (đang đổi tài
+ * khoản dở) -> bỏ qua vòng này, vòng sau khi bucket nạp xong sẽ chạy.
+ */
+export function rosterSyncDecision(
+  bucketUserId: string | null | undefined,
+  sessionUserId: string | null | undefined,
+): RosterSyncDecision {
+  const bucket = normalizeUserId(bucketUserId);
+  const session = normalizeUserId(sessionUserId);
+  if (!bucket || !session) return 'skip-guest';
+  return bucket === session ? 'sync' : 'skip-mismatch';
+}
+
+/**
+ * Lọc dòng roster server trả về: chỉ giữ dòng của đúng chủ. Dòng thiếu
+ * owner_id (bảng cũ chưa chạy SQL) hoặc của người khác đều bị loại —
+ * thà không hợp nhất còn hơn hiện tên thật của nhóm khác.
+ */
+export function filterRosterRowsForOwner<T extends { owner_id?: string | null }>(
+  rows: readonly T[],
+  ownerId: string | null | undefined,
+): T[] {
+  const owner = normalizeUserId(ownerId);
+  if (!owner) return [];
+  return rows.filter((r) => normalizeUserId(r.owner_id) === owner);
+}
+
+/**
+ * Dọn bucket khách khi đăng xuất: bỏ những người chơi có id trùng với
+ * roster của tài khoản vừa đăng xuất (bản sao bị kéo về bucket khách ở
+ * các bản cũ), kèm khách đi kèm của họ. Người khách tự tạo (id khác)
+ * giữ nguyên. Không còn host nào -> dùng danh sách mẫu trung tính.
+ */
+export function cleanGuestRoster(
+  guestPlayers: readonly Player[],
+  signedInPlayerIds: readonly string[],
+  neutralSeed: readonly Player[],
+): Player[] {
+  const signedIn = new Set(signedInPlayerIds);
+  if (signedIn.size === 0) return [...guestPlayers];
+  const kept = guestPlayers.filter(
+    (p) => !signedIn.has(p.id) && !(p.guestOfId && signedIn.has(p.guestOfId)),
+  );
+  const hostIds = new Set(kept.filter((p) => !p.guestOfId).map((p) => p.id));
+  const cleaned = kept.filter((p) => !p.guestOfId || hostIds.has(p.guestOfId));
+  return hostIds.size > 0 ? cleaned : [...neutralSeed];
+}
+
+// ------------------------------------------------- báo cáo / chặn (UGC)
+// Apple guideline 1.2: app có nội dung người dùng đăng (tin rao pass đồ,
+// tin tuyển vãng lai) phải có cơ chế báo cáo nội dung xấu + chặn người
+// đăng. Phần quyết định thuần nằm ở đây để test được; UI ở
+// src/moderation.tsx, ghi báo cáo lên bảng `reports` phía Supabase.
+
+/** Một người đăng đã bị chặn trên máy này (lưu local, không đồng bộ). */
+export interface BlockedAuthor {
+  /** Khoá nhận diện: "uid:<ownerId>" hoặc "name:<tên chuẩn hoá>" cho tin cũ. */
+  key: string;
+  /** Tên hiển thị để người dùng biết mình đã chặn ai và bỏ chặn được. */
+  label: string;
+}
+
+/**
+ * Khoá nhận diện người đăng để chặn: ưu tiên ownerId (chính xác theo tài
+ * khoản); tin cũ chưa có ownerId thì tạm theo tên người đăng chuẩn hoá
+ * (bỏ khoảng trắng thừa, không phân biệt hoa thường). Không có cả hai
+ * thì trả '' — không chặn được, chỉ báo cáo được.
+ */
+export function authorKey(ownerId: string | null | undefined, authorName: string): string {
+  const uid = normalizeUserId(ownerId);
+  if (uid) return `uid:${uid}`;
+  const name = (authorName ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return name ? `name:${name}` : '';
+}
+
+/** Người đăng này có đang bị chặn trên máy này không. */
+export function isBlockedAuthor(
+  blocked: readonly BlockedAuthor[] | undefined,
+  ownerId: string | null | undefined,
+  authorName: string,
+): boolean {
+  const key = authorKey(ownerId, authorName);
+  if (!key) return false;
+  return (blocked ?? []).some((b) => b.key === key);
+}
+
+/** Thêm một người vào danh sách chặn (không trùng khoá). */
+export function addBlockedAuthor(
+  blocked: readonly BlockedAuthor[] | undefined,
+  ownerId: string | null | undefined,
+  authorName: string,
+): BlockedAuthor[] {
+  const key = authorKey(ownerId, authorName);
+  const list = [...(blocked ?? [])];
+  if (!key || list.some((b) => b.key === key)) return list;
+  list.push({ key, label: (authorName ?? '').trim() || 'Người đăng' });
+  return list;
+}
+
+/** Bỏ chặn theo khoá. */
+export function removeBlockedAuthor(
+  blocked: readonly BlockedAuthor[] | undefined,
+  key: string,
+): BlockedAuthor[] {
+  return (blocked ?? []).filter((b) => b.key !== key);
 }
 
 // ------------------------------------------------------------- hộp thoại

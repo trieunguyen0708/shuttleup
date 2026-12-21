@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 
-import type { Expense, Match, Player, RecruitPost } from './logic';
+import type { BlockedAuthor, Expense, Match, Player, RecruitPost } from './logic';
 import {
   bucketKeyFor,
+  cleanGuestRoster,
   convertLegacyTbMinus,
   convertTbyPlus,
   decideLegacyMigration,
@@ -36,6 +37,7 @@ function normalizeRecruitPost(p: RecruitPost): RecruitPost {
 import type { Booking, SavedCourt } from './seed';
 import { seedRoster, seedSavedCourts } from './seed';
 import type { DirectoryEntry } from './shops';
+import { STORAGE_KEY } from './storageKeys';
 import { supabase } from './supabase';
 import { initSync, notifyLocalChange, refreshShared } from './sync';
 
@@ -57,6 +59,11 @@ export interface SaleListing {
   images: string[];
   sold: boolean;
   createdAt: string; // yyyy-mm-dd
+  /**
+   * Id tài khoản Supabase của người đăng (cột owner_id phía server).
+   * null/thiếu = bài cũ trước 2026-12-21 — báo cáo/chặn chạy theo tên.
+   */
+  ownerId?: string | null;
 }
 
 export interface AppData {
@@ -82,6 +89,12 @@ export interface AppData {
   /** Tuyển vãng lai board: posts looking for extra drop-in players. */
   recruitPosts: RecruitPost[];
   /**
+   * Người đăng đã bị chặn trên máy này (Apple guideline 1.2): tin của họ
+   * bị ẩn khỏi bảng rao/tuyển. Chỉ lưu local trong bucket của tài khoản
+   * đang dùng, KHÔNG đồng bộ lên server.
+   */
+  blockedAuthors: BlockedAuthor[];
+  /**
    * Skill-scale version: 3 = five-level scale, 'TBY+' removed
    * (2026-11-27; holders land on 'TBY'). Version 2 was the six-level
    * scale with 'TBY+' (2026-11-21); saves older than that hold 'TB-'
@@ -97,7 +110,6 @@ export interface AppData {
  * (xem bucketKeyFor trong logic.ts). Khoá gốc chỉ còn là nơi chứa dữ liệu
  * CŨ (legacy) chờ di trú cho tài khoản đầu tiên đăng nhập sau cập nhật.
  */
-const STORAGE_KEY = 'xep-tran-cau-long-expo:v1';
 const LEGACY_MIGRATED_KEY = legacyMigratedKeyFor(STORAGE_KEY);
 
 export function defaultData(): AppData {
@@ -117,6 +129,7 @@ export function defaultData(): AppData {
     hiddenDirEntries: [],
     listings: [],
     recruitPosts: [],
+    blockedAuthors: [],
     skillScaleV: 3,
   };
 }
@@ -145,9 +158,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem(activeKeyRef.current, JSON.stringify(next)).catch(() => {});
   };
 
-  // Cloud sync writes merged shared data (listings + roster + recruit
-  // posts) back into the store. No-op effect on data behaviour when
-  // Supabase is not configured.
+  // Cloud sync writes merged data back into the store: listings + recruit
+  // posts are public; roster is private per account owner, so for guest /
+  // other accounts sync passes this bucket's local roster back unchanged.
+  // No-op effect on data behaviour when Supabase is not configured.
   const applyShared = (listings: SaleListing[], players: Player[], recruitPosts: RecruitPost[]) => {
     const current = dataRef.current;
     if (!current) return;
@@ -185,6 +199,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           // Tin tuyển cũ: một mức ở trường `skill` (có thể còn 'TBY+'
           // đã bị bỏ) -> chuyển sang `skills` nhiều mức, tự hạ về 'TBY'.
           merged.recruitPosts = (merged.recruitPosts ?? []).map(normalizeRecruitPost);
+          // Danh sách chặn người đăng (thêm 2026-12-21): bản lưu cũ chưa
+          // có trường này -> mảng rỗng; lọc bỏ mục hỏng nếu có.
+          merged.blockedAuthors = Array.isArray(merged.blockedAuthors)
+            ? merged.blockedAuthors.filter(
+                (b) => b && typeof b.key === 'string' && typeof b.label === 'string',
+              )
+            : [];
           if (parsed.skillScaleV !== 3) {
             // Saves older than the six-level scale (v1 / no stamp) hold
             // 'TB-' where it meant the old 'TBY+' level — convert those
@@ -269,6 +290,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
    */
   const loadForIdentity = async (rawUid: unknown): Promise<void> => {
     const uid = normalizeUserId(rawUid);
+    // Đăng xuất (có tài khoản -> khách): ghi nhớ id roster của tài khoản
+    // vừa rời đi để dọn bản sao của nó khỏi bucket khách (các bản cũ từng
+    // kéo roster chung về bucket khách). Bucket tài khoản giữ nguyên.
+    const prevUid = identityRef.current;
+    const prevPlayerIds =
+      prevUid && !uid && dataRef.current ? dataRef.current.players.map((pl) => pl.id) : [];
     const gen = ++loadGenRef.current;
     loadingForRef.current = { uid };
     try {
@@ -286,13 +313,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       if (gen !== loadGenRef.current) return; // đã có lần nạp mới hơn
       const next = hydrate(raw, key);
+      if (!uid && prevPlayerIds.length > 0) {
+        const cleaned = cleanGuestRoster(next.players, prevPlayerIds, seedRoster());
+        if (cleaned.length !== next.players.length || cleaned.some((pl, i) => pl.id !== next.players[i]?.id)) {
+          next.players = cleaned;
+          AsyncStorage.setItem(key, JSON.stringify(next)).catch(() => {});
+        }
+      }
       identityRef.current = uid;
       activeKeyRef.current = key;
       dataRef.current = next;
       setData(next);
       if (!syncReadyRef.current) {
         syncReadyRef.current = true;
-        initSync({ getData: () => dataRef.current, applyShared });
+        initSync({
+          getData: () => dataRef.current,
+          getUserId: () => identityRef.current,
+          applyShared,
+        });
       } else {
         // Vừa đổi người dùng -> kéo dữ liệu chung mới nhất cho bucket này.
         refreshShared();
